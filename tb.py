@@ -269,6 +269,7 @@ class TBScreen(object):
     def __init__(self, languages=['en']):
         """
         Initialize EasyOCR reader with multiple languages.
+        Uses static class variable to avoid reinitializing reader for same languages.
         
         Args:
             languages: List of language codes (e.g., ['en', 'es'])
@@ -299,15 +300,29 @@ class TBScreen(object):
         if 'en' not in ocr_languages:
             ocr_languages.append('en')
         
-        print(f"### Initializing EasyOCR with languages: {ocr_languages}")
+        # Sort languages to ensure consistent key for caching
+        ocr_languages.sort()
+        lang_key = tuple(ocr_languages)
         
-        try:
-            self.reader = easyocr.Reader(ocr_languages, gpu=False)
-            print(f"### ✅ EasyOCR initialized successfully")
-        except Exception as e:
-            print(f"### ❌ Error initializing EasyOCR: {e}")
-            print(f"### Falling back to English only")
-            self.reader = easyocr.Reader(['en'], gpu=False)
+        # Use cached reader if available
+        if not hasattr(TBScreen, '_reader_cache'):
+            TBScreen._reader_cache = {}
+        
+        if lang_key in TBScreen._reader_cache:
+            self.reader = TBScreen._reader_cache[lang_key]
+            print(f"### ✅ Using cached EasyOCR reader for languages: {ocr_languages}")
+        else:
+            print(f"### Initializing EasyOCR with languages: {ocr_languages}")
+            
+            try:
+                self.reader = easyocr.Reader(ocr_languages, gpu=False, verbose=False)
+                TBScreen._reader_cache[lang_key] = self.reader
+                print(f"### ✅ EasyOCR initialized successfully")
+            except Exception as e:
+                print(f"### ❌ Error initializing EasyOCR: {e}")
+                print(f"### Falling back to English only")
+                self.reader = easyocr.Reader(['en'], gpu=False, verbose=False)
+                TBScreen._reader_cache[tuple(['en'])] = self.reader
 
 # ------------------------------------------------------------------------------------------------------
     def get_screenshot(self, x, y, dx, dy):
@@ -333,11 +348,11 @@ class TBScreen(object):
         if len(img.shape) == 3:
             img = self.get_grayscale(img)
         
-        # Use EasyOCR
-        results = self.reader.readtext(img, detail=0, paragraph=True)
+        # Use EasyOCR with optimized parameters
+        results = self.reader.readtext(img, detail=0, paragraph=False, min_size=10)
         
         # Combine all results into single text
-        text = "\n".join(results) if results else ""
+        text = " ".join(results) if results else ""
         return text
     
     def ocr_time_specialized(self, img):
@@ -375,7 +390,7 @@ class TBScreen(object):
             pass
         
         # Use EasyOCR with character whitelist in post-processing
-        results = self.reader.readtext(img, detail=0, paragraph=False)
+        results = self.reader.readtext(img, detail=0, paragraph=False, min_size=5)
         
         # Combine results
         raw_text = " ".join(results) if results else ""
